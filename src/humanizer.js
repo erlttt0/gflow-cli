@@ -213,35 +213,15 @@ export function createHumanizer({ seed = null, enabled = true } = {}) {
       return;
     }
 
-    await sleep(bell(70, 160));
+    await sleep(bell(60, 140));
     await page.keyboard.press('Control+A').catch(() => {});
-    await sleep(bell(40, 100));
+    await sleep(bell(40, 90));
     await page.keyboard.press('Backspace').catch(() => {});
-    await sleep(bell(90, 220));
+    await sleep(bell(70, 160));
 
-    const str = String(text);
-    const chunkMode = str.length > 90;
-    let i = 0;
-
-    while (i < str.length) {
-      const step = chunkMode ? intRange(2, 5) : 1;
-      const chunk = str.slice(i, i + step);
-      await page.keyboard.insertText(chunk);
-      i += chunk.length;
-
-      let delay = bell(persona.typingBaseMs * 0.6, persona.typingBaseMs * 1.45);
-      if (/[.,;:!?\n]/.test(chunk)) {
-        delay += bell(70, 190);
-      } else if (/\s/.test(chunk)) {
-        delay += bell(15, 55);
-      } else if (rand() < 0.04) {
-        // Arada çok kısa düşünme molası
-        delay += bell(90, 210);
-      }
-      await sleep(delay);
-    }
-
-    await pause(180, 420);
+    // Ctrl+V hızında tek seferde yapıştır, ardından doğal bekleme
+    await page.keyboard.insertText(String(text));
+    await pause(140, 320);
   }
 
   async function idleWander(page) {

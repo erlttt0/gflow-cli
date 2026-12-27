@@ -296,11 +296,17 @@ export async function calibrateFlowUi({ headless = null } = {}) {
 }
 
 export async function scrapeLiveModelsOnPage(page) {
-  const trigger = page
+  let trigger = page
     .locator(
       'button[aria-label*="Ayarlar tetikleyicisi" i], button[aria-label*="Settings trigger" i]'
     )
     .first();
+
+  if (!(await trigger.isVisible().catch(() => false))) {
+    // Yeni açılan projede sağ Ajan paneli açıksa kapatınca Ayarlar tetikleyicisi görünür olur
+    await setAgentMode(page, false).catch(() => {});
+    await new Promise((r) => setTimeout(r, 500));
+  }
 
   if (!(await trigger.isVisible().catch(() => false))) {
     return { models: [], savedCount: 0, cacheFile: null };
@@ -705,26 +711,47 @@ async function pageWaitIdle(page) {
 
 async function ensureWorkspaceOpen(page, human = null) {
   await pageWaitIdle(page);
+  const click = async (loc) => (human ? human.clickLocator(page, loc) : loc.click());
+
+  const inProject = /\/project\//i.test(page.url());
   const hasPrompt = await page
     .locator('[role="textbox"]')
     .first()
     .isVisible()
     .catch(() => false);
 
-  if (hasPrompt) return;
+  if (inProject && hasPrompt) return;
+
+  // Güncel ana sayfada "Yeni proje" butonu "Projeler / Projects" sekmesinin altında
+  const projTab = page
+    .locator('button[role="tab"], button')
+    .filter({ hasText: /projeler|projects/i })
+    .first();
+  await projTab.waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
+  if (await projTab.isVisible().catch(() => false)) {
+    await click(projTab).catch(() => {});
+    await new Promise((r) => setTimeout(r, 1000));
+  }
 
   const newProj = page
     .getByRole('button', { name: /new project|yeni proje|create project/i })
     .first();
+  await newProj.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
   if (await newProj.isVisible().catch(() => false)) {
-    if (human) await human.clickLocator(page, newProj);
-    else await newProj.click();
-    await page
-      .locator('[role="textbox"]')
-      .first()
-      .waitFor({ state: 'visible', timeout: 15_000 })
-      .catch(() => {});
+    await click(newProj).catch(() => {});
+  } else {
+    const existingProj = page.locator('a[href*="/project/"]').first();
+    if (await existingProj.isVisible().catch(() => false)) {
+      await click(existingProj).catch(() => {});
+    }
   }
+
+  await page.waitForURL(/\/project\//i, { timeout: 15_000 }).catch(() => {});
+  await page
+    .locator('[role="textbox"]')
+    .first()
+    .waitFor({ state: 'visible', timeout: 15_000 })
+    .catch(() => {});
 }
 
 async function applySettingsOnPage(page, { type, model, aspectRatio, count, quality }, human = null) {

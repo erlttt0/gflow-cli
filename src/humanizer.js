@@ -45,86 +45,7 @@ function easeInOutCubic(t) {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
-export function getSelectAllShortcut(platform = process.platform) {
-  return platform === 'darwin' ? 'Meta+A' : 'Control+A';
-}
-
-async function readFieldValue(locator) {
-  if (!locator) return '';
-  if (typeof locator.inputValue === 'function') {
-    try {
-      const val = await locator.inputValue();
-      if (val !== undefined && val !== null) return String(val);
-    } catch {
-      // Non-input element (e.g. contenteditable), fall through to innerText/textContent
-    }
-  }
-  if (typeof locator.innerText === 'function') {
-    try {
-      const txt = await locator.innerText();
-      if (txt !== undefined && txt !== null) return String(txt);
-    } catch {
-      // fall through
-    }
-  }
-  if (typeof locator.textContent === 'function') {
-    try {
-      const txt = await locator.textContent();
-      if (txt !== undefined && txt !== null) return String(txt);
-    } catch {
-      // fall through
-    }
-  }
-  return '';
-}
-
-/**
- * Platforma duyarlı (macOS'ta Meta+A, Linux/Windows'ta Control+A) alan temizleme yardımcısı.
- * Backspace sonrası alanın gerçekten boşaldığını doğrular; artık metin kaldıysa Playwright ile temizler.
- */
-export async function clearInputField(
-  page,
-  locator,
-  { platform = process.platform, sleep = null } = {}
-) {
-  const selectAll = getSelectAllShortcut(platform);
-  await page.keyboard.press(selectAll).catch(() => {});
-  if (typeof sleep === 'function') {
-    await sleep();
-  }
-  await page.keyboard.press('Backspace').catch(() => {});
-
-  const remaining = (await readFieldValue(locator)).trim();
-  if (remaining.length > 0) {
-    let cleared = false;
-    if (typeof locator?.fill === 'function') {
-      try {
-        await locator.fill('');
-        cleared = (await readFieldValue(locator)).trim().length === 0;
-      } catch {
-        // fall through to evaluate fallback
-      }
-    }
-    if (!cleared && typeof locator?.evaluate === 'function') {
-      await locator
-        .evaluate((el) => {
-          if ('value' in el) {
-            el.value = '';
-          } else {
-            el.textContent = '';
-          }
-          el.dispatchEvent(new Event('input', { bubbles: true }));
-        })
-        .catch(() => {});
-    }
-  }
-}
-
-export function createHumanizer({
-  seed = null,
-  enabled = true,
-  platform = process.platform
-} = {}) {
+export function createHumanizer({ seed = null, enabled = true } = {}) {
   const resolvedSeed = normalizeSeed(seed);
   const rand = createPrng(resolvedSeed);
 
@@ -282,46 +203,25 @@ export function createHumanizer({
    * Kısa metinlerde karakter karakter; uzun promptlarda doğal 2-5 karakterlik
    * akıcı gruplarla + noktalama/boşluk sonrası mikro duraksamalarla yazar.
    */
-  async function typeText(page, locator, text, { platform: overridePlatform } = {}) {
+  async function typeText(page, locator, text) {
     await clickLocator(page, locator);
-    const effectivePlatform = overridePlatform ?? platform;
 
     if (!enabled) {
-      await clearInputField(page, locator, { platform: effectivePlatform });
+      await page.keyboard.press('Control+A').catch(() => {});
+      await page.keyboard.press('Backspace').catch(() => {});
       await page.keyboard.insertText(text);
       return;
     }
 
+    await sleep(bell(60, 140));
+    await page.keyboard.press('Control+A').catch(() => {});
+    await sleep(bell(40, 90));
+    await page.keyboard.press('Backspace').catch(() => {});
     await sleep(bell(70, 160));
-    await clearInputField(page, locator, {
-      platform: effectivePlatform,
-      sleep: () => sleep(bell(40, 100))
-    });
-    await sleep(bell(90, 220));
 
-    const str = String(text);
-    const chunkMode = str.length > 90;
-    let i = 0;
-
-    while (i < str.length) {
-      const step = chunkMode ? intRange(2, 5) : 1;
-      const chunk = str.slice(i, i + step);
-      await page.keyboard.insertText(chunk);
-      i += chunk.length;
-
-      let delay = bell(persona.typingBaseMs * 0.6, persona.typingBaseMs * 1.45);
-      if (/[.,;:!?\n]/.test(chunk)) {
-        delay += bell(70, 190);
-      } else if (/\s/.test(chunk)) {
-        delay += bell(15, 55);
-      } else if (rand() < 0.04) {
-        // Arada çok kısa düşünme molası
-        delay += bell(90, 210);
-      }
-      await sleep(delay);
-    }
-
-    await pause(180, 420);
+    // Ctrl+V hızında tek seferde yapıştır, ardından doğal bekleme
+    await page.keyboard.insertText(String(text));
+    await pause(140, 320);
   }
 
   async function idleWander(page) {
@@ -336,15 +236,12 @@ export function createHumanizer({
   return {
     enabled: Boolean(enabled),
     seed: resolvedSeed,
-    platform,
     persona,
     getCursor: () => ({ ...cursor }),
     generateMousePath,
     pause,
     moveTo,
     clickLocator,
-    clearField: (page, locator, opts = {}) =>
-      clearInputField(page, locator, { platform, ...opts }),
     typeText,
     idleWander
   };
